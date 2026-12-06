@@ -1,0 +1,737 @@
+انسخ الكود كله واحفظه باسم index.html، ثم افتحه في Chrome وليس داخل المعاينة:
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTML إلى تطبيق</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:sans-serif;background:#f2f2f7;color:#111;padding:16px;max-width:720px;margin-inline:auto}
+  h1{text-align:center;font-size:22px;margin:4px 0 16px}
+  .card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px}
+  label{display:block;font-weight:bold;margin:10px 0 6px}
+  input[type=text],select,textarea{width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:10px;background:#fff}
+  textarea{min-height:200px;direction:ltr;text-align:left;font-family:monospace;font-size:14px}
+  #pkg{direction:ltr;text-align:left}
+  .perm{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:16px}
+  .perm input{width:20px;height:20px}
+  button{width:100%;padding:14px;font-size:17px;border:0;border-radius:12px;background:#4a6cf7;color:#fff;margin-top:10px}
+  button:disabled{opacity:.5}
+  button.sec{background:#e5e7ef;color:#222}
+  #iconPrev{width:96px;height:96px;border-radius:20px;background:#e5e7ef;display:block;object-fit:cover}
+  #msg{margin-top:10px;white-space:pre-wrap;font-size:15px}
+  .hint{font-size:13px;color:#666;margin-top:6px}
+  iframe{width:100%;height:360px;border:1px solid #ccc;border-radius:10px;background:#fff;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<h1>HTML إلى تطبيق أندرويد</h1>
+<div id="warn" style="display:none;background:#fff3cd;color:#664d03;border-radius:12px;padding:12px;margin-bottom:12px;font-size:15px;line-height:1.7">
+  ⚠️ هذه الصفحة مفتوحة داخل معاينة تمنع الاتصال بالإنترنت، لذلك لن يعمل البناء ولا اللصق التلقائي.<br>
+  احفظ الملف في الهاتف ثم افتحه بمتصفح <b>Chrome</b> (من تطبيق الملفات: فتح باستخدام Chrome).
+</div>
+
+<div class="card">
+  <label>اسم التطبيق</label>
+  <input type="text" id="name" value="تطبيقي">
+  <label>اسم الحزمة (بالإنجليزية)</label>
+  <input type="text" id="pkg">
+  <label>أدنى إصدار أندرويد</label>
+  <select id="ver"></select>
+  <div class="hint">يعمل التطبيق على كل الإصدارات من الإصدار المختار حتى أحدث أندرويد (بما فيه Android 16).</div>
+</div>
+
+<div class="card">
+  <label>الأذونات</label>
+  <div id="perms"></div>
+</div>
+
+<div class="card">
+  <label>أيقونة التطبيق</label>
+  <img id="iconPrev" alt="">
+  <input type="file" id="icon" accept="image/*" style="margin-top:10px">
+</div>
+
+<div class="card">
+  <label>كود HTML</label>
+  <textarea id="html" placeholder="<html>...</html>"></textarea>
+  <input type="file" id="htmlFile" accept=".html,.htm,text/html" style="margin-top:10px">
+  <button class="sec" id="pasteBtn">لصق من الحافظة</button>
+  <button class="sec" id="prevBtn">معاينة</button>
+  <iframe id="frame" sandbox="allow-scripts"></iframe>
+</div>
+
+<div class="card">
+  <label>بناء APK تلقائياً (عبر GitHub)</label>
+  <input type="text" id="ghToken" placeholder="GitHub Token" style="direction:ltr;text-align:left" autocomplete="off">
+  <div class="hint">
+    1) أنشئ حساب GitHub مجاني. 2) افتح <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=html2apk" target="_blank" rel="noopener">رابط إنشاء التوكن</a> واختر Generate token ثم انسخه هنا.<br>
+    سيُنشأ مستودع <b>عام</b> باسم عشوائي ويُبنى فيه التطبيق (3 إلى 8 دقائق)، ثم يظهر رابط تنزيل APK. التوكن لا يُحفظ ولا يُرسل لغير GitHub.
+  </div>
+  <button id="ghBtn">إنشاء وبناء APK</button>
+</div>
+
+<button class="sec" id="buildBtn">إنشاء مشروع التطبيق فقط (ZIP)</button>
+<div id="msg"></div>
+
+<script type="text/plain" id="javaTpl">
+package __PKG__;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.PermissionInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.DownloadListener;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.util.ArrayList;
+
+public class MainActivity extends Activity {
+    private static final int FILE_REQ = 2;
+    private static final String START_URL = "file:///android_asset/index.html";
+
+    private WebView web;
+    private ValueCallback<Uri[]> filePathCb;
+    private ValueCallback<Uri> fileCbOld;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        web = new WebView(this);
+        setContentView(web);
+
+        if (Build.VERSION.SDK_INT >= 35) {
+            web.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    android.graphics.Insets i = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                    v.setPadding(i.left, i.top, i.right, i.bottom);
+                    return WindowInsets.CONSUMED;
+                }
+            });
+        }
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setGeolocationEnabled(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        if (Build.VERSION.SDK_INT >= 17) s.setMediaPlaybackRequiresUserGesture(false);
+        if (Build.VERSION.SDK_INT >= 21) s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                if (url == null) return false;
+                String u = url.toLowerCase();
+                if (u.startsWith("http:") || u.startsWith("https:") || u.startsWith("file:")
+                        || u.startsWith("about:") || u.startsWith("data:") || u.startsWith("javascript:")
+                        || u.startsWith("blob:")) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (ActivityNotFoundException ignored) { }
+                return true;
+            }
+        });
+
+        web.setDownloadListener(new DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String ua, String cd, String mime, long len) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) { }
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(final PermissionRequest r) {
+                runOnUiThread(new Runnable() {
+                    public void run() { r.grant(r.getResources()); }
+                });
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String o, GeolocationPermissions.Callback cb) {
+                cb.invoke(o, true, false);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (filePathCb != null) filePathCb.onReceiveValue(null);
+                filePathCb = cb;
+                try {
+                    startActivityForResult(p.createIntent(), FILE_REQ);
+                } catch (Exception e) {
+                    filePathCb = null;
+                    return false;
+                }
+                return true;
+            }
+
+            public void openFileChooser(ValueCallback<Uri> cb, String type, String capture) {
+                if (fileCbOld != null) fileCbOld.onReceiveValue(null);
+                fileCbOld = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Select"), FILE_REQ);
+                } catch (Exception e) {
+                    fileCbOld = null;
+                }
+            }
+        });
+
+        if (b != null) {
+            web.restoreState(b);
+        } else {
+            web.loadUrl(START_URL);
+        }
+        askPermissions();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == FILE_REQ) {
+            if (filePathCb != null) {
+                Uri[] r = null;
+                if (res == RESULT_OK && data != null) {
+                    if (data.getClipData() != null) {
+                        int n = data.getClipData().getItemCount();
+                        r = new Uri[n];
+                        for (int i = 0; i < n; i++) r[i] = data.getClipData().getItemAt(i).getUri();
+                    } else if (data.getData() != null) {
+                        r = new Uri[]{ data.getData() };
+                    }
+                }
+                filePathCb.onReceiveValue(r);
+                filePathCb = null;
+            }
+            if (fileCbOld != null) {
+                fileCbOld.onReceiveValue((res == RESULT_OK && data != null) ? data.getData() : null);
+                fileCbOld = null;
+            }
+            return;
+        }
+        super.onActivityResult(req, res, data);
+    }
+
+    private void askPermissions() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            PackageManager pm = getPackageManager();
+            PackageInfo pi = pm.getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS);
+            ArrayList<String> need = new ArrayList<String>();
+            if (pi.requestedPermissions != null) {
+                for (String p : pi.requestedPermissions) {
+                    try {
+                        PermissionInfo info = pm.getPermissionInfo(p, 0);
+                        boolean danger = (info.protectionLevel & PermissionInfo.PROTECTION_MASK_BASE)
+                                == PermissionInfo.PROTECTION_DANGEROUS;
+                        if (danger && checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
+                    } catch (Exception ignored) { }
+                }
+            }
+            if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null) web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (web != null) web.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.stopLoading();
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+}
+</script>
+
+<script>
+var VERSIONS = [
+  [11, "Android 3.0 (11)"], [12, "Android 3.1 (12)"], [13, "Android 3.2 (13)"],
+  [14, "Android 4.0 (14)"], [15, "Android 4.0.3 (15)"], [16, "Android 4.1 (16)"],
+  [17, "Android 4.2 (17)"], [18, "Android 4.3 (18)"], [19, "Android 4.4 (19)"],
+  [21, "Android 5.0 (21)"], [22, "Android 5.1 (22)"], [23, "Android 6.0 (23)"],
+  [24, "Android 7.0 (24)"], [25, "Android 7.1 (25)"], [26, "Android 8.0 (26)"],
+  [27, "Android 8.1 (27)"], [28, "Android 9 (28)"], [29, "Android 10 (29)"],
+  [30, "Android 11 (30)"], [31, "Android 12 (31)"], [32, "Android 12L (32)"],
+  [33, "Android 13 (33)"], [34, "Android 14 (34)"], [35, "Android 15 (35)"]
+];
+var COMPILE_SDK = 35, TARGET_SDK = 35;
+var AGP = "8.7.3", GRADLE = "8.9";
+
+var PERMS = [
+  ["الإنترنت", ["android.permission.INTERNET"], true],
+  ["حالة الشبكة", ["android.permission.ACCESS_NETWORK_STATE"], true],
+  ["الكاميرا", ["android.permission.CAMERA"], false],
+  ["الميكروفون", ["android.permission.RECORD_AUDIO"], false],
+  ["الموقع", ["android.permission.ACCESS_FINE_LOCATION","android.permission.ACCESS_COARSE_LOCATION"], false],
+  ["التخزين والملفات", ["android.permission.READ_EXTERNAL_STORAGE","android.permission.WRITE_EXTERNAL_STORAGE","android.permission.READ_MEDIA_IMAGES","android.permission.READ_MEDIA_VIDEO","android.permission.READ_MEDIA_AUDIO"], false],
+  ["الاهتزاز", ["android.permission.VIBRATE"], false],
+  ["إبقاء الشاشة مضاءة", ["android.permission.WAKE_LOCK"], false],
+  ["الإشعارات", ["android.permission.POST_NOTIFICATIONS"], false],
+  ["البلوتوث", ["android.permission.BLUETOOTH","android.permission.BLUETOOTH_ADMIN","android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN"], false]
+];
+var JAVA_RESERVED = ("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while true false null").split(" ");
+
+var $ = function(id){ return document.getElementById(id); };
+var iconBytes = null;
+
+$("ver").innerHTML = VERSIONS.map(function(v){
+  return '<option value="' + v[0] + '"' + (v[0] === 21 ? " selected" : "") + '>' + v[1] + '</option>';
+}).join("");
+$("pkg").value = "com.html2apk.app" + Math.floor(10000 + Math.random() * 90000);
+$("perms").innerHTML = PERMS.map(function(p, i){
+  return '<label class="perm" style="font-weight:normal;margin:0"><input type="checkbox" id="p' + i + '"' + (p[2] ? " checked" : "") + '> ' + p[0] + '</label>';
+}).join("");
+
+function say(t){ $("msg").textContent = t; }
+
+$("icon").onchange = function(e){
+  var f = e.target.files[0];
+  if (!f) return;
+  var img = new Image();
+  img.onload = function(){
+    var c = document.createElement("canvas");
+    c.width = c.height = 192;
+    var ctx = c.getContext("2d");
+    var s = Math.min(img.width, img.height);
+    ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 192, 192);
+    var url = c.toDataURL("image/png");
+    $("iconPrev").src = url;
+    var bin = atob(url.split(",")[1]);
+    iconBytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) iconBytes[i] = bin.charCodeAt(i);
+    URL.revokeObjectURL(img.src);
+  };
+  img.onerror = function(){ say("تعذّر قراءة الصورة"); };
+  img.src = URL.createObjectURL(f);
+};
+
+$("htmlFile").onchange = function(e){
+  var f = e.target.files[0];
+  if (!f) return;
+  var r = new FileReader();
+  r.onload = function(){ $("html").value = r.result; };
+  r.readAsText(f, "utf-8");
+};
+function manualPaste(){
+  var h = $("html");
+  h.focus();
+  say("المتصفح منع اللصق التلقائي. اضغط مطولاً داخل مربع الكود ثم اختر «لصق».");
+}
+$("pasteBtn").onclick = function(){
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    navigator.clipboard.readText().then(function(t){
+      if (!t) { say("الحافظة فارغة. انسخ كود HTML أولاً."); return; }
+      $("html").value = t;
+      say("تم لصق الكود (" + t.length + " حرف).");
+    }).catch(manualPaste);
+  } else {
+    manualPaste();
+  }
+};
+$("prevBtn").onclick = function(){
+  var f = $("frame");
+  f.style.display = "block";
+  f.srcdoc = $("html").value;
+};
+
+var crcTable = (function(){
+  var t = [];
+  for (var n = 0; n < 256; n++) {
+    var c = n;
+    for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(b){
+  var c = 0xFFFFFFFF;
+  for (var i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function makeZip(files){
+  var enc = new TextEncoder(), parts = [], central = [], offset = 0;
+  var d = new Date();
+  var dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  var dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  files.forEach(function(f){
+    var name = enc.encode(f.name);
+    var data = (typeof f.data === "string") ? enc.encode(f.data) : f.data;
+    var crc = crc32(data);
+    var lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true); lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true);
+    lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    var ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true); ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+    ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    offset += 30 + name.length + data.length;
+  });
+  var csize = 0;
+  central.forEach(function(p){ csize += p.length; });
+  var end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+  return new Blob(parts.concat(central, [new Uint8Array(end.buffer)]), {type: "application/zip"});
+}
+
+function xmlText(s){
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+          .replace(/'/g, "\\'").replace(/"/g, '\\"').replace(/^@/, "\\@").replace(/^\?/, "\\?");
+}
+
+function validPkg(pkg){
+  if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) return false;
+  return pkg.split(".").every(function(p){ return JAVA_RESERVED.indexOf(p) < 0; });
+}
+
+$("buildBtn").onclick = function(){
+  try { build(); } catch (err) { say("حدث خطأ: " + err.message); }
+};
+
+function build(mode){
+  var name = $("name").value.trim();
+  var pkg = $("pkg").value.trim();
+  var html = $("html").value;
+  var min = parseInt($("ver").value, 10);
+  if (!name) { say("اكتب اسم التطبيق"); return; }
+  if (!validPkg(pkg)) { say("اسم الحزمة غير صالح. مثال: com.mysite.app\n(أحرف إنجليزية وأرقام، كل جزء يبدأ بحرف، ولا كلمات محجوزة مثل new أو int)"); return; }
+  if (!html.trim()) { say("الصق كود HTML أولاً"); return; }
+
+  var perms = [];
+  PERMS.forEach(function(p, i){
+    if ($("p" + i).checked) p[1].forEach(function(x){ if (perms.indexOf(x) < 0) perms.push(x); });
+  });
+  var permXml = perms.map(function(p){ return '    <uses-permission android:name="' + p + '" />'; }).join("\n");
+  var iconAttr = iconBytes ? "@drawable/ic_launcher" : "@android:drawable/sym_def_app_icon";
+  if (!/<meta[^>]+charset/i.test(html)) html = '<meta charset="utf-8">\n' + html;
+
+  var manifest =
+'<?xml version="1.0" encoding="utf-8"?>\n' +
+'<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n' +
+permXml + '\n' +
+'    <application\n' +
+'        android:label="@string/app_name"\n' +
+'        android:icon="' + iconAttr + '"\n' +
+'        android:allowBackup="true"\n' +
+'        android:usesCleartextTraffic="true"\n' +
+'        android:hardwareAccelerated="true"\n' +
+'        android:theme="@style/AppTheme">\n' +
+'        <activity android:name=".MainActivity" android:exported="true"\n' +
+'            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|screenLayout|smallestScreenSize|uiMode"\n' +
+'            android:windowSoftInputMode="adjustResize">\n' +
+'            <intent-filter>\n' +
+'                <action android:name="android.intent.action.MAIN" />\n' +
+'                <category android:name="android.intent.category.LAUNCHER" />\n' +
+'            </intent-filter>\n' +
+'        </activity>\n' +
+'    </application>\n' +
+'</manifest>\n';
+
+  var appGradle =
+'plugins { id("com.android.application") }\n' +
+'android {\n' +
+'    namespace = "' + pkg + '"\n' +
+'    compileSdk = ' + COMPILE_SDK + '\n' +
+'    defaultConfig {\n' +
+'        applicationId = "' + pkg + '"\n' +
+'        minSdk = ' + min + '\n' +
+'        targetSdk = ' + TARGET_SDK + '\n' +
+'        versionCode = 1\n' +
+'        versionName = "1.0"\n' +
+'    }\n' +
+'    buildTypes {\n' +
+'        release {\n' +
+'            isMinifyEnabled = false\n' +
+'            signingConfig = signingConfigs.getByName("debug")\n' +
+'        }\n' +
+'    }\n' +
+'    compileOptions {\n' +
+'        sourceCompatibility = JavaVersion.VERSION_1_8\n' +
+'        targetCompatibility = JavaVersion.VERSION_1_8\n' +
+'    }\n' +
+'    lint {\n' +
+'        abortOnError = false\n' +
+'        checkReleaseBuilds = false\n' +
+'    }\n' +
+'}\n';
+
+  var stringsXml =
+'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">' + xmlText(name) + '</string>\n</resources>\n';
+
+  var stylesBase =
+'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
+'    <style name="AppTheme" parent="@android:style/Theme">\n' +
+'        <item name="android:windowNoTitle">true</item>\n' +
+'    </style>\n</resources>\n';
+  var stylesV11 =
+'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
+'    <style name="AppTheme" parent="@android:style/Theme.Holo.Light">\n' +
+'        <item name="android:windowNoTitle">true</item>\n' +
+'        <item name="android:windowActionBar">false</item>\n' +
+'    </style>\n</resources>\n';
+  var stylesV14 =
+'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n' +
+'    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar" />\n</resources>\n';
+
+  var java = document.getElementById("javaTpl").textContent.replace(/__PKG__/g, pkg).replace(/^\s*\n/, "");
+
+  var readme =
+'تعليمات البناء\n==============\n' +
+'1) ثبّت Android Studio (أحدث إصدار) وJDK 17 (يأتي معه).\n' +
+'2) افتح مجلد App ثم انتظر Gradle Sync (يحتاج إنترنت أول مرة).\n' +
+'3) من القائمة: Build > Build APK(s)  أو Generate Signed Bundle / APK.\n' +
+'4) ستجد الملف في app/build/outputs/apk/\n\n' +
+'الإعدادات: minSdk=' + min + '  targetSdk=' + TARGET_SDK + '  AGP ' + AGP + '  Gradle ' + GRADLE + '\n' +
+'لتعديل صفحتك لاحقاً: app/src/main/assets/index.html\n' +
+'ضع الصور والملفات الأخرى بجانب index.html في نفس المجلد.\n';
+
+  var base = "App/";
+  var files = [
+    {name: base + "settings.gradle.kts", data:
+      'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\n' +
+      'dependencyResolutionManagement { repositories { google(); mavenCentral() } }\n' +
+      'rootProject.name = "App"\ninclude(":app")\n'},
+    {name: base + "build.gradle.kts", data:
+      'plugins { id("com.android.application") version "' + AGP + '" apply false }\n'},
+    {name: base + "gradle.properties", data:
+      "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nandroid.nonTransitiveRClass=true\n"},
+    {name: base + "gradle/wrapper/gradle-wrapper.properties", data:
+      "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n" +
+      "distributionUrl=https\\://services.gradle.org/distributions/gradle-" + GRADLE + "-bin.zip\n" +
+      "zipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n"},
+    {name: base + "README.txt", data: readme},
+    {name: base + "app/build.gradle.kts", data: appGradle},
+    {name: base + "app/src/main/AndroidManifest.xml", data: manifest},
+    {name: base + "app/src/main/res/values/strings.xml", data: stringsXml},
+    {name: base + "app/src/main/res/values/styles.xml", data: stylesBase},
+    {name: base + "app/src/main/res/values-v11/styles.xml", data: stylesV11},
+    {name: base + "app/src/main/res/values-v14/styles.xml", data: stylesV14},
+    {name: base + "app/src/main/java/" + pkg.replace(/\./g, "/") + "/MainActivity.java", data: java},
+    {name: base + "app/src/main/assets/index.html", data: html}
+  ];
+  if (iconBytes) files.push({name: base + "app/src/main/res/drawable-nodpi/ic_launcher.png", data: iconBytes});
+
+  if (mode === "data") return {files: files, pkg: pkg, name: name};
+  var blob = makeZip(files);
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = pkg + ".zip";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 10000);
+  say("تم إنشاء " + pkg + ".zip\nفك الضغط، افتح مجلد App في Android Studio، ثم Build > Build APK(s).");
+}
+
+// ---------- البناء التلقائي عبر GitHub ----------
+function workflowYaml(){
+  return [
+    "name: Build APK",
+    "on: workflow_dispatch",
+    "permissions:",
+    "  contents: write",
+    "jobs:",
+    "  build:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - uses: actions/checkout@v4",
+    "      - uses: actions/setup-java@v4",
+    "        with:",
+    "          distribution: temurin",
+    "          java-version: 17",
+    "      - uses: gradle/actions/setup-gradle@v4",
+    "        with:",
+    "          gradle-version: " + GRADLE,
+    "      - name: Install SDK",
+    "        run: |",
+    "          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true",
+    "          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \"platforms;android-" + COMPILE_SDK + "\" \"build-tools;" + COMPILE_SDK + ".0.0\" || true",
+    "      - name: Build",
+    "        run: gradle assembleDebug --no-daemon",
+    "      - name: Release",
+    "        env:",
+    "          GH_TOKEN: ${{ github.token }}",
+    "        run: |",
+    "          cp app/build/outputs/apk/debug/app-debug.apk app.apk",
+    "          gh release create \"v${{ github.run_number }}\" app.apk --title \"APK ${{ github.run_number }}\" --notes \"auto build\"",
+    ""
+  ].join("\n");
+}
+function b64(data){
+  var bytes = (typeof data === "string") ? new TextEncoder().encode(data) : data;
+  var s = "", ch = 0x8000;
+  for (var i = 0; i < bytes.length; i += ch) s += String.fromCharCode.apply(null, bytes.subarray(i, i + ch));
+  return btoa(s);
+}
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function gh(token, method, path, body){
+  return fetch("https://api.github.com" + path, {
+    method: method,
+    headers: {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "Content-Type": "application/json"},
+    body: body ? JSON.stringify(body) : undefined
+  }).then(function(r){
+    return r.text().then(function(t){
+      var j = null; try { j = JSON.parse(t); } catch (e) {}
+      if (!r.ok) throw new Error((j && j.message) || ("HTTP " + r.status));
+      return j;
+    });
+  });
+}
+async function diagnose(token, owner, repo, run){
+  var out = "فشل البناء. السجل: " + run.html_url;
+  try {
+    var jobs = await gh(token, "GET", "/repos/" + owner + "/" + repo + "/actions/runs/" + run.id + "/jobs");
+    var job = jobs.jobs[0];
+    var bad = (job.steps || []).filter(function(s){ return s.conclusion === "failure"; })[0];
+    if (bad) out += "\nالخطوة الفاشلة: " + bad.name;
+    try {
+      var r = await fetch("https://api.github.com/repos/" + owner + "/" + repo + "/actions/jobs/" + job.id + "/logs",
+        {headers: {"Authorization": "Bearer " + token}});
+      if (r.ok) {
+        var txt = await r.text();
+        var lines = txt.split("\n").map(function(l){ return l.replace(/^\S+\s/, ""); })
+          .filter(function(l){ return /error|FAILED|What went wrong|Could not|not found|Exception/i.test(l); });
+        if (lines.length) out += "\n\n" + lines.slice(0, 12).join("\n");
+      }
+    } catch (e) {}
+  } catch (e) {}
+  return out;
+}
+fetch("https://api.github.com/zen").catch(function(){ $("warn").style.display = "block"; });
+
+function sayLink(text, url, label){
+  var m = $("msg");
+  m.textContent = text + "\n";
+  var a = document.createElement("a");
+  a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = label;
+  m.appendChild(a);
+}
+
+$("ghBtn").onclick = async function(){
+  var btn = $("ghBtn");
+  var d = build("data");
+  if (!d) return;
+  var token = $("ghToken").value.trim();
+  if (!token) { say("الصق GitHub Token أولاً"); return; }
+  btn.disabled = true;
+  try {
+    say("التحقق من الحساب...");
+    var user = await gh(token, "GET", "/user");
+    var repoName = "app-" + Date.now().toString(36);
+    say("إنشاء المستودع " + repoName + " ...");
+    var repo = await gh(token, "POST", "/user/repos", {name: repoName, private: false, auto_init: true, description: "APK build"});
+    var branch = repo.default_branch || "main";
+    var owner = user.login;
+    await sleep(2500);
+
+    var list = d.files.map(function(f){ return {path: f.name.replace(/^App\//, ""), data: f.data}; });
+    list.push({path: ".github/workflows/build.yml", data: workflowYaml()});
+    for (var i = 0; i < list.length; i++) {
+      say("رفع الملفات " + (i + 1) + "/" + list.length + " ...");
+      await gh(token, "PUT", "/repos/" + owner + "/" + repoName + "/contents/" + list[i].path.split("/").map(encodeURIComponent).join("/"),
+        {message: "add " + list[i].path, content: b64(list[i].data), branch: branch});
+    }
+
+    say("بدء البناء...");
+    var started = false, lastErr = "";
+    for (var t = 0; t < 8 && !started; t++) {
+      try {
+        await gh(token, "POST", "/repos/" + owner + "/" + repoName + "/actions/workflows/build.yml/dispatches", {ref: branch});
+        started = true;
+      } catch (e) { lastErr = e.message; await sleep(5000); }
+    }
+    if (!started) throw new Error("تعذّر بدء البناء: " + lastErr);
+
+    var runUrl = "https://github.com/" + owner + "/" + repoName + "/actions";
+    var done = false;
+    for (var p = 0; p < 100 && !done; p++) {
+      await sleep(10000);
+      say("جارٍ البناء... (" + ((p + 1) * 10) + " ثانية)\nيمكنك متابعة التقدم من: " + runUrl);
+      var runs = await gh(token, "GET", "/repos/" + owner + "/" + repoName + "/actions/runs?per_page=1");
+      var run = runs.workflow_runs && runs.workflow_runs[0];
+      if (run && run.status === "completed") {
+        if (run.conclusion !== "success") throw new Error(await diagnose(token, owner, repoName, run));
+        done = true;
+      }
+    }
+    if (!done) throw new Error("استغرق البناء وقتاً طويلاً. تابعه من: " + runUrl);
+
+    var apkUrl = null;
+    for (var q = 0; q < 6 && !apkUrl; q++) {
+      try {
+        var rel = await gh(token, "GET", "/repos/" + owner + "/" + repoName + "/releases/latest");
+        if (rel.assets && rel.assets.length) apkUrl = rel.assets[0].browser_download_url;
+      } catch (e) {}
+      if (!apkUrl) await sleep(4000);
+    }
+    if (!apkUrl) throw new Error("اكتمل البناء لكن لم يظهر الملف. افتح: https://github.com/" + owner + "/" + repoName + "/releases");
+    sayLink("تم بناء التطبيق بنجاح.", apkUrl, "تنزيل APK");
+  } catch (err) {
+    if (/Failed to fetch|NetworkError|Load failed/i.test(err.message)) {
+      $("warn").style.display = "block";
+      say("تعذّر الاتصال بـ GitHub. افتح الملف في متصفح Chrome (وليس داخل معاينة التطبيق) وتأكد من الإنترنت.");
+    } else {
+      say("حدث خطأ: " + err.message);
+    }
+  }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
+
+بعد فتحه في Chrome استخدم توكن جديداً، لأن التوكن القديم ظهر في لقطات الشاشة ويجب حذفه.
